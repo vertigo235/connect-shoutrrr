@@ -23,11 +23,20 @@ import (
 
 const (
 	name    = "prusa-connect-shoutrrr"
-	release = "0.1.2"
+	release = "0.1.3"
 
 	subWindow  = 1 << 16
 	cursorFile = "cursor"
 )
+
+// displayList renders a list as the given label when it is empty, e.g. for
+// logs where blank means "all".
+func displayList(list []string, empty string) string {
+	if len(list) == 0 {
+		return empty
+	}
+	return fmt.Sprintf("%v", list)
+}
 
 func sameStrings(a, b []string) bool {
 	if len(a) != len(b) {
@@ -366,12 +375,12 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 			names = append(names, k)
 		}
 		sort.Strings(names)
-		logf("configure: dry_run=%v, urls=%d, devices=%d, events=%v, outcomes=%v, debug=%v", bool(s.DryRun), len(urls), len(names), []string(s.Events), []string(s.Outcomes), bool(s.Debug))
+		logf("configure: dry_run=%v, urls=%d, devices=%d, events=%s, outcomes=%s, debug=%v", bool(s.DryRun), len(urls), len(names), displayList(s.Events, "(all)"), displayList(s.Outcomes, "(all)"), bool(s.Debug))
 		a.answer(f.sid, m.ID, nil, nil)
 		if len(types) == 0 {
-			logf("no events enabled, nothing is subscribed")
+			logf("events is blank: subscribing to every event type the module may observe")
 		}
-		if len(types) > 0 && a.started.CompareAndSwap(false, true) {
+		if a.started.CompareAndSwap(false, true) {
 			go a.senderLoop(ctx)
 			go a.worker(ctx)
 			go a.subscribeLoop(ctx)
@@ -517,7 +526,7 @@ func (a *app) window(ctx context.Context, line []byte) {
 		}
 		loadedTypes := a.types.Load()
 		sp := specByType(env.Type)
-		if sp == nil || loadedTypes == nil || !contains(*loadedTypes, env.Type) {
+		if sp == nil || (loadedTypes != nil && len(*loadedTypes) > 0 && !contains(*loadedTypes, env.Type)) {
 			continue
 		}
 		if sp.raw || sp.job {

@@ -24,7 +24,7 @@ root, `README.md`, one binary named `prusa-connect-shoutrrr_linux_amd64`, and a
 Install it through the server:
 
 ```sh
-prusa-connect module add github.com/plexu/prusa-connect-shoutrrr@0.1.2 -from ./release -approve
+prusa-connect module add github.com/plexu/prusa-connect-shoutrrr@0.1.3 -from ./release -approve
 ```
 
 (Use `-from` with the release directory; without `-approve` the module is
@@ -44,8 +44,8 @@ installed switched off.)
 
 ### Blank options
 
-- `events` blank (`[]`): the module stays fully configured but subscribes to nothing and sends nothing — a quiet off, by design. An accidental empty `types` payload is not possible because the loop guards on an empty list.
-- `job_outcomes` blank: every settled print is filtered out (no outcome matches), while `job_started` still reports.
+- `events` blank: every event type the module observes is reported (the bus follows everything the module may observe). Use dry_run to stay quiet.
+- `job_outcomes` blank: all four print results are reported.
 - `device_names` blank: every event falls back to whatever the server's `device.get` answers, or the literal "Printer".
 - `urls` blank with dry_run off is refused at configure time (`urls are required unless dry_run is on`).
 

@@ -31,7 +31,7 @@ var specs = []spec{
 			if o != "finished" && o != "failed" && o != "cancelled" {
 				o = "unknown"
 			}
-			if !contains(cfg.Outcomes, o) {
+			if len(cfg.Outcomes) > 0 && !contains(cfg.Outcomes, o) {
 				return note{}, false
 			}
 			return buildJob("com.prusa.connect.device.job.settled", d, dev)

@@ -6,7 +6,7 @@ name: prusa-connect-shoutrrr
 title: Shoutrrr notifications
 summary: "Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...)."
 kind: sink
-version: 0.1.2
+version: 0.1.3
 license: MIT
 contract_major: 1
 
@@ -42,11 +42,11 @@ options:
   - key: events
     type: list
     default: '["job_started","job_settled"]'
-    summary: "Which events to report. Choose from job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer and upload_failed."
+    summary: "Which events to report. Choose from job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer and upload_failed. Blank means all of them."
   - key: job_outcomes
     type: list
     default: '["finished","failed","cancelled","unknown"]'
-    summary: "Which print results to report when job_settled is on: finished, failed, cancelled, unknown."
+    summary: "Which print results to report when job_settled is on: finished, failed, cancelled, unknown. Blank means all four."
   - key: device_names
     type: object
     default: "{}"
