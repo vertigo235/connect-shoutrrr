@@ -24,7 +24,7 @@ root, `README.md`, one binary named `prusa-connect-shoutrrr_linux_amd64`, and a
 Install it through the server:
 
 ```sh
-prusa-connect module add github.com/plexu/prusa-connect-shoutrrr@0.1.0 -from ./release -approve
+prusa-connect module add github.com/plexu/prusa-connect-shoutrrr@0.1.1 -from ./release -approve
 ```
 
 (Use `-from` with the release directory; without `-approve` the module is

@@ -23,7 +23,7 @@ import (
 
 const (
 	name    = "prusa-connect-shoutrrr"
-	release = "0.1.0"
+	release = "0.1.1"
 
 	subWindow  = 1 << 16
 	cursorFile = "cursor"
@@ -322,6 +322,7 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 			}
 		}
 		old := a.types.Load()
+		alreadyRunning := a.started.Load()
 		var oldTypes []string
 		if old != nil {
 			oldTypes = *old
@@ -372,8 +373,10 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 			go a.worker(ctx)
 			go a.subscribeLoop(ctx)
 		}
-		// A type change reaches the subscription without waiting for it to end.
-		if !sameStrings(oldTypes, types) {
+		// A type change reaches the subscription without waiting for it to
+		// end. Not on the first configure: the loop starts in the same
+		// configure call and need not be woken.
+		if alreadyRunning && !sameStrings(oldTypes, types) {
 			a.signalResub()
 		}
 	case "plugin.shutdown":
@@ -655,6 +658,9 @@ func run() error {
 		switch f.kind {
 		case kindControl:
 			go a.handle(ctx, f, stop)
+		case kindEnd, kindCredit:
+			// End-of-stream and credit frames addressed to us: neither is
+			// ours to answer, so they are not worth a log line.
 		default:
 			logf("frame kind %d for sid %d: ignored", f.kind, f.sid)
 		}

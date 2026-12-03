@@ -4,9 +4,9 @@
 
 name: prusa-connect-shoutrrr
 title: Shoutrrr notifications
-summary: Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...).
+summary: "Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...)."
 kind: sink
-version: 0.1.0
+version: 0.1.1
 license: MIT
 contract_major: 1
 
@@ -38,27 +38,27 @@ options:
   - key: urls
     type: string
     default: ""
-    summary: One shoutrrr URL per line, e.g. telegram://bot_token@chat_id or gotify://app_token@host. Required unless dry_run is on. Not a secret: the URLs are visible on this module's settings page, so treat the setting as credential-bearing.
+    summary: "One shoutrrr URL per line, e.g. telegram://bot_token@chat_id or gotify://app_token@host. Required unless dry_run is on. Not a secret: the URLs are visible on this module's settings page, so treat the setting as credential-bearing."
   - key: events
     type: list
     default: '["job_started","job_settled"]'
-    summary: Which events to report. Choose from job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer and upload_failed.
+    summary: "Which events to report. Choose from job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer and upload_failed."
   - key: job_outcomes
     type: list
     default: '["finished","failed","cancelled","unknown"]'
-    summary: Which print results to report when job_settled is on: finished, failed, cancelled, unknown.
+    summary: "Which print results to report when job_settled is on: finished, failed, cancelled, unknown."
   - key: device_names
     type: object
     default: "{}"
-    summary: Fallback names from device id to name, used only when the server cannot tell a name.
+    summary: "Fallback names from device id to name, used only when the server cannot tell a name."
   - key: debug
     type: bool
     default: "false"
-    summary: Write a detailed log file to the module's data directory. Turning it off deletes the file. No credentials are written.
+    summary: "Write a detailed log file to the module's data directory. Turning it off deletes the file. No credentials are written."
   - key: dry_run
     type: bool
     default: "true"
-    summary: Only log what would be sent and send nothing. On by default.
+    summary: "Only log what would be sent and send nothing. On by default."
 
 platforms:
   - linux_amd64
