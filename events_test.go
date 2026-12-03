@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func jobPayload(outcome string) json.RawMessage {
@@ -174,4 +175,20 @@ func TestBuildIssuesDialogTextChangesSignature(t *testing.T) {
 		t.Fatal("changed dialog text did not raise a message")
 	}
 	_ = n1
+}
+
+func TestTestMessageBody(t *testing.T) {
+	body := testMessageBody("  my test  ", time.Date(2026, 7, 30, 1, 2, 3, 0, time.UTC))
+	if !strings.Contains(body, "my test") {
+		t.Fatalf("test body must carry the operator text, got %q", body)
+	}
+	if strings.Contains(body, "  my test") {
+		t.Fatalf("test body must trim spaces, got %q", body)
+	}
+	if !strings.Contains(body, "Sent at ") {
+		t.Fatalf("test body must carry the local time, got %q", body)
+	}
+	if strings.Contains(body, "  ") {
+		t.Fatalf("test body must not carry collapsed double spaces, got %q", body)
+	}
 }

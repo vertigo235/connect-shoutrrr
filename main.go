@@ -23,7 +23,7 @@ import (
 
 const (
 	name    = "prusa-connect-shoutrrr"
-	release = "0.1.1"
+	release = "0.1.2"
 
 	subWindow  = 1 << 16
 	cursorFile = "cursor"
@@ -112,6 +112,9 @@ type settings struct {
 	Debug      flexBool `json:"debug"`
 	Events     flexList `json:"events"`
 	Outcomes   flexList `json:"job_outcomes"`
+	// TestMessage, when not empty, makes the module send one test message on
+	// the configure that sets it. Clear the field to stop future test sends.
+	TestMessage string `json:"test_message"`
 }
 
 // urls splits the urls option into its individual URLs, dropping empty lines.
@@ -376,6 +379,14 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 		// A type change reaches the subscription without waiting for it to
 		// end. Not on the first configure: the loop starts in the same
 		// configure call and need not be woken.
+		// A test message is a one-shot: set the field once, save, see it go,
+		// then clear it. It travels the same queue and sender as an event
+		// message, so it is sent in the same order, and dry_run logs what it
+		// would send.
+		if s.TestMessage != "" {
+			cfgCopy := s
+			go a.testMessage(cfgCopy, ctx)
+		}
 		if alreadyRunning && !sameStrings(oldTypes, types) {
 			a.signalResub()
 		}
@@ -620,6 +631,37 @@ func (a *app) senderLoop(ctx context.Context) {
 type subStream struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
+}
+
+func testMessageBody(text string, now time.Time) string {
+	return fmt.Sprintf("%s\n\nSent at %s", strings.TrimSpace(text), now.Local().Format("2006-01-02 15:04:05"))
+}
+
+// testMessage sends the message the operator asked for, and logs the result.
+// The text is operator-supplied and this is the only place it appears, so
+// it is never written to the debug log or the cursor file.
+func (a *app) testMessage(s settings, ctx context.Context) {
+	test := note{
+		title: "Test notification",
+		body:  testMessageBody(s.TestMessage, time.Now()),
+		kind:  "info",
+	}
+	if bool(s.DryRun) {
+		logf("test_message dry_run, would send: %q", test.body)
+		return
+	}
+	sender := a.sender.Load()
+	if sender == nil {
+		logf("test_message: no sender configured (dry_run is off?)")
+		return
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	if err := sender.send(sendCtx, test); err != nil {
+		logf("test_message: send failed: %v", err)
+	} else {
+		logf("test_message: sent")
+	}
+	cancel()
 }
 
 func run() error {

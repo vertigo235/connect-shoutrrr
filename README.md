@@ -24,7 +24,7 @@ root, `README.md`, one binary named `prusa-connect-shoutrrr_linux_amd64`, and a
 Install it through the server:
 
 ```sh
-prusa-connect module add github.com/plexu/prusa-connect-shoutrrr@0.1.1 -from ./release -approve
+prusa-connect module add github.com/plexu/prusa-connect-shoutrrr@0.1.2 -from ./release -approve
 ```
 
 (Use `-from` with the release directory; without `-approve` the module is
@@ -40,6 +40,14 @@ installed switched off.)
 | `device_names` | Fallback names from device id to name, used only when the server cannot tell a name. Default `{}`. |
 | `dry_run` | Only log what would be sent and send nothing. On by default. |
 | `debug` | Write a detailed log file to the module's data directory. Off by default. No credentials are written. |
+| `test_message` | One test message. Type any text, save, and the module sends it once through the same send path as events (dry_run logs what would be sent). Clear the field afterwards or future configures resend it. Empty by default. |
+
+### Blank options
+
+- `events` blank (`[]`): the module stays fully configured but subscribes to nothing and sends nothing — a quiet off, by design. An accidental empty `types` payload is not possible because the loop guards on an empty list.
+- `job_outcomes` blank: every settled print is filtered out (no outcome matches), while `job_started` still reports.
+- `device_names` blank: every event falls back to whatever the server's `device.get` answers, or the literal "Printer".
+- `urls` blank with dry_run off is refused at configure time (`urls are required unless dry_run is on`).
 
 ## Events
 

@@ -6,7 +6,7 @@ name: prusa-connect-shoutrrr
 title: Shoutrrr notifications
 summary: "Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...)."
 kind: sink
-version: 0.1.1
+version: 0.1.2
 license: MIT
 contract_major: 1
 
@@ -59,6 +59,10 @@ options:
     type: bool
     default: "true"
     summary: "Only log what would be sent and send nothing. On by default."
+  - key: test_message
+    type: string
+    default: ""
+    summary: "When set, the module sends a test message with this text as its body, and the operator can clear the field afterwards. The test uses the same send path as real events, so it respects dry_run."
 
 platforms:
   - linux_amd64
