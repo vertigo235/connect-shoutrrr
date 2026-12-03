@@ -1,0 +1,624 @@
+// Command prusa-connect-shoutrrr reports printer events to shoutrrr targets.
+// Standard library plus shoutrrr only: the wire protocol of docs/plugin-wire-protocol
+// implemented by hand, no SDK import.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	name    = "prusa-connect-shoutrrr"
+	release = "0.1.0"
+
+	subWindow  = 1 << 16
+	cursorFile = "cursor"
+)
+
+func logf(format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	fmt.Fprintf(os.Stderr, "%s: %s\n", name, msg)
+	dbg.write(msg)
+}
+
+// flexBool and flexMap accept the values the host delivers: as JSON values
+// or as text.
+type flexBool bool
+
+func (b *flexBool) UnmarshalJSON(p []byte) error {
+	var v any
+	if err := json.Unmarshal(p, &v); err != nil {
+		return err
+	}
+	switch x := v.(type) {
+	case bool:
+		*b = flexBool(x)
+	case string:
+		*b = flexBool(x == "true")
+	default:
+		return fmt.Errorf("not a bool")
+	}
+	return nil
+}
+
+type flexMap map[string]string
+
+func (m *flexMap) UnmarshalJSON(p []byte) error {
+	var s string
+	if json.Unmarshal(p, &s) == nil {
+		if s == "" {
+			*m = flexMap{}
+			return nil
+		}
+		p = []byte(s)
+	}
+	var mm map[string]string
+	if err := json.Unmarshal(p, &mm); err != nil {
+		return err
+	}
+	*m = mm
+	return nil
+}
+
+type flexList []string
+
+func (l *flexList) UnmarshalJSON(p []byte) error {
+	var s string
+	if json.Unmarshal(p, &s) == nil {
+		if s == "" {
+			*l = nil
+			return nil
+		}
+		p = []byte(s)
+	}
+	var ll []string
+	if err := json.Unmarshal(p, &ll); err != nil {
+		return err
+	}
+	*l = ll
+	return nil
+}
+
+type settings struct {
+	URLs       string   `json:"urls"` // one shoutrrr URL per line
+	DeviceNames flexMap `json:"device_names"`
+	DryRun     flexBool `json:"dry_run"`
+	Debug      flexBool `json:"debug"`
+	Events     flexList `json:"events"`
+	Outcomes   flexList `json:"job_outcomes"`
+}
+
+// urls splits the urls option into its individual URLs, dropping empty lines.
+func (s *settings) urls() []string {
+	if s.URLs == "" {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(s.URLs, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// lang is fixed to English.
+func (s *settings) lang() string { return normLang("") }
+
+type app struct {
+	ch       *channel
+	nextSID  atomic.Uint32
+	subs     sync.Map // sid -> *subStream
+	dataDir  string
+	lines    chan []byte
+	types    []string
+	issueSig map[string]string
+	calls    sync.Map // sid -> chan frame
+	resub    chan struct{}
+	started  atomic.Bool
+	cfg      atomic.Pointer[settings]
+	out      chan note
+	seen     []string
+	sender   *shoutrrrSender
+}
+
+func (a *app) answer(sid uint32, id json.RawMessage, result any, e *rpcErr) {
+	m := rpcMsg{JSONRPC: "2.0", ID: id}
+	if e != nil {
+		m.Error = e
+	} else {
+		b, _ := json.Marshal(result)
+		m.Result = b
+	}
+	b, _ := json.Marshal(m)
+	if err := a.ch.write(sid, kindControl, b); err != nil {
+		logf("answer: %v", err)
+		return
+	}
+	_ = a.ch.write(sid, kindEnd, nil)
+}
+
+// call invokes a host method, e.g. device.get.
+func (a *app) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	sid := a.nextSID.Add(2)
+	ch := make(chan frame, 4)
+	a.calls.Store(sid, ch)
+	defer a.calls.Delete(sid)
+	p, _ := json.Marshal(params)
+	req, _ := json.Marshal(rpcMsg{JSONRPC: "2.0", Method: method, Params: p, ID: json.RawMessage(`1`)})
+	if err := a.ch.write(sid, kindControl, req); err != nil {
+		return nil, err
+	}
+	_ = a.ch.write(sid, kindEnd, nil)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		select {
+		case f := <-ch:
+			switch f.kind {
+			case kindControl:
+				var m rpcMsg
+				if err := json.Unmarshal(f.payload, &m); err != nil {
+					return nil, err
+				}
+				if m.Error != nil {
+					return nil, m.Error
+				}
+				return m.Result, nil
+			case kindReset:
+				return nil, errors.New("stream reset")
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// resolveName asks the server for the printer's name: first a name the
+// operator gave it, then the hostname the printer itself reports, last the
+// setting device_names.
+func (a *app) resolveName(ctx context.Context, id string, fallback map[string]string, lang string) string {
+	res, err := a.call(ctx, "device.get", map[string]string{"id": id})
+	if err == nil {
+		var d struct {
+			Name   string                     `json:"name"`
+			Model  string                     `json:"model"`
+			Serial string                     `json:"serial"`
+			State  map[string]json.RawMessage `json:"state"`
+		}
+		if json.Unmarshal(res, &d) == nil {
+			if d.Name != "" && d.Name != strings.TrimSpace(d.Model+" "+d.Serial) {
+				return d.Name
+			}
+			var host string
+			if json.Unmarshal(d.State["/network/hostname"], &host) == nil && host != "" {
+				return host
+			}
+			if d.Name != "" {
+				return d.Name
+			}
+		}
+	} else {
+		logf("device.get: %v", err)
+	}
+	return deviceName(fallback, id, lang)
+}
+
+func deviceName(names map[string]string, id, lang string) string {
+	if n := names[id]; n != "" {
+		return n
+	}
+	return tr(lang, "printer")
+}
+
+// The cursor lives in the data directory the host grants the module (needs: data).
+func (a *app) cursorFile() string {
+	if a.dataDir == "" {
+		return ""
+	}
+	return filepath.Join(a.dataDir, cursorFile)
+}
+
+func (a *app) loadCursor() string {
+	f := a.cursorFile()
+	if f == "" {
+		return ""
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func (a *app) saveCursor(c string) {
+	f := a.cursorFile()
+	if f == "" || c == "" {
+		return
+	}
+	tmp := f + ".tmp"
+	if err := os.WriteFile(tmp, []byte(c), 0o600); err != nil {
+		logf("cursor not saved: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, f); err != nil {
+		logf("cursor not saved: %v", err)
+	}
+}
+
+func (a *app) handle(ctx context.Context, f frame, stop func()) {
+	var m rpcMsg
+	if err := json.Unmarshal(f.payload, &m); err != nil || m.Method == "" {
+		logf("stream %d: control frame is not a request", f.sid)
+		return
+	}
+	switch m.Method {
+	case "plugin.info":
+		a.answer(f.sid, m.ID, map[string]any{
+			"name": name, "version": release, "contract": "1.0.0",
+			"serves": []string{"plugin.configure"},
+		}, nil)
+	case "plugin.configure":
+		var p struct {
+			Config json.RawMessage `json:"config"`
+			Grants *struct {
+				Data string `json:"data"`
+			} `json:"grants"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		var s settings
+		dec := json.NewDecoder(bytes.NewReader(p.Config))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&s); err != nil {
+			a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "settings not readable: " + err.Error()})
+			return
+		}
+		urls := s.urls()
+		if !bool(s.DryRun) && len(urls) == 0 {
+			a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "urls are required unless dry_run is on"})
+			return
+		}
+		var types []string
+		for _, k := range s.Events {
+			sp := specByKey(k)
+			if sp == nil {
+				a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "unknown event " + k})
+				return
+			}
+			types = append(types, sp.typ)
+		}
+		for _, o := range s.Outcomes {
+			if o != "finished" && o != "failed" && o != "cancelled" && o != "unknown" {
+				a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "unknown job outcome " + o})
+				return
+			}
+		}
+		a.types = types
+		a.cfg.Store(&s)
+		if p.Grants != nil {
+			a.dataDir = p.Grants.Data
+		}
+		if a.dataDir == "" {
+			logf("no data directory: the cursor is not kept, events in the gap are lost across a restart")
+		}
+		dbg.set(a.dataDir, bool(s.Debug))
+		dlog("debug log on, version %s, file %s (credentials are never written)", release, dbg.path)
+		if !bool(s.DryRun) {
+			if a.sender != nil {
+				a.sender.close()
+				a.sender = nil
+			}
+			sender, err := newShoutrrrSender(urls)
+			if err != nil {
+				logf("sender rejected the urls: %v", err)
+				a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "urls not readable"})
+				return
+			}
+			a.sender = sender
+		}
+		var names []string
+		for k := range s.DeviceNames {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		logf("configure: dry_run=%v, urls=%d, devices=%d, events=%v, outcomes=%v, debug=%v", bool(s.DryRun), len(urls), len(names), []string(s.Events), []string(s.Outcomes), bool(s.Debug))
+		a.answer(f.sid, m.ID, nil, nil)
+		if len(a.types) == 0 {
+			logf("no events enabled, nothing is subscribed")
+		}
+		if a.started.CompareAndSwap(false, true) && len(a.types) > 0 {
+			go a.senderLoop(ctx)
+			go a.worker(ctx)
+			go a.subscribeLoop(ctx)
+		}
+	case "plugin.shutdown":
+		logf("shutdown")
+		a.answer(f.sid, m.ID, nil, nil)
+		if a.sender != nil {
+			a.sender.close()
+			a.sender = nil
+		}
+		go func() { time.Sleep(200 * time.Millisecond); stop() }()
+	default:
+		a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32601, Message: "method not found"})
+	}
+}
+
+func (a *app) subscribeLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		cursor := a.loadCursor()
+		sid := a.nextSID.Add(2)
+		a.subs.Store(sid, &subStream{})
+		params := map[string]any{"types": a.types, "interval_ms": 1000}
+		if cursor != "" {
+			params["resume"] = cursor
+		}
+		p, _ := json.Marshal(params)
+		req, _ := json.Marshal(rpcMsg{JSONRPC: "2.0", Method: "bus.subscribe", Params: p, ID: json.RawMessage(`1`)})
+		if err := a.ch.credit(sid, subWindow); err != nil {
+			logf("subscribe credit: %v", err)
+			return
+		}
+		if err := a.ch.write(sid, kindControl, req); err != nil {
+			logf("subscribe: %v", err)
+			return
+		}
+		logf("subscribe: stream %d open, resumed=%v", sid, cursor != "")
+		select {
+		case <-a.resub:
+		case <-ctx.Done():
+			return
+		}
+		a.subs.Delete(sid)
+		select {
+		case <-time.After(5 * time.Second):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (a *app) signalResub() {
+	select {
+	case a.resub <- struct{}{}:
+	default:
+	}
+}
+
+// onSub consumes a frame on a stream this module opened.
+func (a *app) onSub(ctx context.Context, sid uint32, st *subStream, f frame) {
+	switch f.kind {
+	case kindControl:
+		var m rpcMsg
+		if json.Unmarshal(f.payload, &m) == nil && m.Error != nil {
+			logf("subscribe refused: %v", m.Error)
+		}
+	case kindData:
+		if len(f.payload) > 0 {
+			_ = a.ch.credit(sid, uint32(len(f.payload)))
+		}
+		st.mu.Lock()
+		st.buf.Write(f.payload)
+		var lines [][]byte
+		for {
+			i := bytes.IndexByte(st.buf.Bytes(), '\n')
+			if i < 0 {
+				break
+			}
+			line := append([]byte(nil), st.buf.Next(i+1)[:i]...)
+			lines = append(lines, line)
+		}
+		st.mu.Unlock()
+		// Never work in the read loop: window calls the host, whose answer is read by this loop.
+		for _, l := range lines {
+			select {
+			case a.lines <- l:
+			default:
+				logf("window queue full, a window dropped")
+			}
+		}
+	case kindEnd:
+		logf("subscribe: host ended stream %d", sid)
+		a.signalResub()
+	case kindReset:
+		logf("subscribe: stream %d reset: %s", sid, string(f.payload))
+		a.signalResub()
+	}
+}
+
+func (a *app) window(ctx context.Context, line []byte) {
+	var w struct {
+		Events []json.RawMessage `json:"events"`
+		Cursor string            `json:"cursor"`
+		Resync bool              `json:"resync"`
+	}
+	if err := json.Unmarshal(line, &w); err != nil {
+		logf("window not readable: %v", err)
+		return
+	}
+	if w.Resync {
+		logf("resync: continuity lost, events may be missing")
+	}
+	cfg := a.cfg.Load()
+	for _, raw := range w.Events {
+		var env struct {
+			ID      string          `json:"id"`
+			Type    string          `json:"type"`
+			Subject string          `json:"subject"`
+			Data    json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &env); err != nil {
+			continue
+		}
+		if a.duplicate(env.ID) {
+			continue
+		}
+		sp := specByType(env.Type)
+		if sp == nil || !contains(a.types, env.Type) {
+			continue
+		}
+		if sp.raw || sp.job {
+			logf("raw %s id=%s: %s", env.Type, env.ID, string(env.Data))
+		}
+		if sp.job {
+			// The host re-announces the ending of one job (observed after a filament change).
+			var j jobData
+			if json.Unmarshal(env.Data, &j) == nil && (j.JobID != "" || j.Started != "") {
+				if a.duplicate(env.Type + "|" + env.Subject + "|" + j.JobID + "|" + j.Started + "|" + j.Outcome) {
+					logf("job event already reported, skipped: %s job=%s", env.Type, j.JobID)
+					continue
+				}
+			}
+		}
+		dev := ""
+		if sp.device {
+			dev = a.resolveName(ctx, strings.TrimPrefix(env.Subject, "device:"), cfg.DeviceNames, cfg.lang())
+		}
+		n, ok := sp.build(env.Data, dev, cfg, a)
+		if !ok {
+			continue
+		}
+		select {
+		case a.out <- n:
+		default:
+			logf("queue full, message dropped: %s", n.title)
+		}
+	}
+	a.saveCursor(w.Cursor)
+}
+
+func (a *app) duplicate(id string) bool {
+	for _, s := range a.seen {
+		if s == id {
+			return true
+		}
+	}
+	a.seen = append(a.seen, id)
+	if len(a.seen) > 512 {
+		a.seen = a.seen[len(a.seen)-512:]
+	}
+	return false
+}
+
+// worker processes the windows one at a time, off the read loop.
+func (a *app) worker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case l := <-a.lines:
+			a.window(ctx, l)
+		}
+	}
+}
+
+// senderLoop reads the queue so the bus never waits on a send.
+func (a *app) senderLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case n := <-a.out:
+			cfg := a.cfg.Load()
+			if bool(cfg.DryRun) {
+				logf("dry_run, would send: %q | %q", n.title, n.body)
+				continue
+			}
+			sender := a.sender
+			if sender == nil {
+				logf("no sender configured, message dropped: %q", n.title)
+				continue
+			}
+			var err error
+			for i, wait := range []time.Duration{0, 2 * time.Second, 5 * time.Second} {
+				if wait > 0 {
+					time.Sleep(wait)
+				}
+				t0 := time.Now()
+				sendCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+				err = sender.send(sendCtx, n)
+				cancel()
+				dlog("send attempt %d: %v after %s", i+1, err, time.Since(t0).Round(time.Millisecond))
+				if err == nil {
+					break
+				}
+				logf("send attempt %d: %v", i+1, err)
+			}
+			if err != nil {
+				logf("message dropped: %q", n.title)
+			} else {
+				logf("sent: %q", n.title)
+			}
+		}
+	}
+}
+
+type subStream struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	a := &app{
+		ch:       &channel{r: bufio.NewReaderSize(os.Stdin, 64<<10), w: os.Stdout},
+		resub:    make(chan struct{}, 1),
+		out:      make(chan note, 64),
+		issueSig: map[string]string{},
+		lines:    make(chan []byte, 256),
+	}
+	if _, err := os.Stdout.WriteString(`{"protocol":1,"min_minor":0,"max_minor":0,"address":"stdio"}` + "\n"); err != nil {
+		return err
+	}
+	logf("started %s", release)
+	for {
+		f, err := a.ch.read()
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+		if v, ok := a.subs.Load(f.sid); ok {
+			a.onSub(ctx, f.sid, v.(*subStream), f)
+			continue
+		}
+		if v, ok := a.calls.Load(f.sid); ok {
+			select {
+			case v.(chan frame) <- f:
+			default:
+			}
+			continue
+		}
+		if f.kind == kindControl {
+			go a.handle(ctx, f, stop)
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
+		os.Exit(1)
+	}
+}
+

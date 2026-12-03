@@ -1,0 +1,59 @@
+# The manifest for prusa-connect-shoutrrr, a Connect Local service module that
+# reports printer events to shoutrrr targets. The manifest names no namespace;
+# the host derives it from the module path the operator installs.
+
+name: prusa-connect-shoutrrr
+title: Shoutrrr notifications
+summary: Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...).
+kind: sink
+version: 0.1.0
+license: MIT
+contract_major: 1
+
+# The events are read as the module's own principal, so it takes observe.
+permissions:
+  - observe
+
+# The printer's name comes from the server (device.get), no token needed.
+require:
+  core-device.get: "*"
+
+# The cursor (the position in the event stream) lives in the module's own data.
+needs:
+  data: true
+
+# The module sends only to the endpoints the operator names in `urls`. Each URL
+# is a shoutrrr service URL that carries its own credentials.
+egress:
+  - option: urls
+    why: Sends print notifications to the endpoints named in the URLs the operator writes.
+    sends: Printer name, file name, result, duration, filament used and end time of a print.
+
+options:
+  - key: urls
+    type: secret
+    default: ""
+    summary: One shoutrrr URL per line, e.g. telegram://bot_token@chat_id or gotify://app_token@host. Required unless dry_run is on.
+  - key: events
+    type: list
+    default: '["job_started","job_settled"]'
+    summary: Which events to report. Choose from job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer and upload_failed.
+  - key: job_outcomes
+    type: list
+    default: '["finished","failed","cancelled","unknown"]'
+    summary: Which print results to report when job_settled is on: finished, failed, cancelled, unknown.
+  - key: device_names
+    type: object
+    default: "{}"
+    summary: Fallback names from device id to name, used only when the server cannot tell a name.
+  - key: debug
+    type: bool
+    default: "false"
+    summary: Write a detailed log file to the module's data directory. Turning it off deletes the file. No credentials are written.
+  - key: dry_run
+    type: bool
+    default: "true"
+    summary: Only log what would be sent and send nothing. On by default.
+
+platforms:
+  - linux_amd64
