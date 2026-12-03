@@ -194,7 +194,7 @@ func buildIssues(d json.RawMessage, dev string, _ *settings, a *app) (note, bool
 	var lines []string
 	worst := "info"
 	for _, i := range x.Issues {
-		sig.WriteString(i.Reason + "|" + i.Severity + ";")
+		sig.WriteString(i.Reason + "|" + i.Severity + "|" + i.Detail + ";")
 		l := i.Reason
 		if i.Detail != "" {
 			l += ": " + i.Detail
@@ -207,7 +207,7 @@ func buildIssues(d json.RawMessage, dev string, _ *settings, a *app) (note, bool
 		}
 	}
 	if x.Dialog != nil && (x.Dialog.Title != "" || x.Dialog.Text != "") {
-		sig.WriteString("dialog|" + x.Dialog.Title)
+		sig.WriteString("dialog|" + x.Dialog.Title + "|" + x.Dialog.Text)
 		lines = append(lines, tr(langEN, "on_device")+strings.TrimSpace(x.Dialog.Title+" "+x.Dialog.Text))
 	}
 	if a.issueSig[dev] == sig.String() {

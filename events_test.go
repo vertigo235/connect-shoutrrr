@@ -88,3 +88,90 @@ func TestBuildJobRejectsGarbage(t *testing.T) {
 		t.Fatal("garbage payload produced a message")
 	}
 }
+
+func TestUrlsSplit(t *testing.T) {
+	s := &settings{URLs: "telegram://bot@chat\n\n  gotify://app@host  \nlogger://\n"}
+	got := s.urls()
+	want := []string{"telegram://bot@chat", "gotify://app@host", "logger://"}
+	if len(got) != len(want) {
+		t.Fatalf("urls() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("urls()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+	if got := (&settings{}).urls(); got != nil {
+		t.Fatalf("empty URLs gave %v, want nil", got)
+	}
+}
+
+func TestFlexListAcceptsStringAndJSON(t *testing.T) {
+	var l flexList
+	if err := json.Unmarshal([]byte(`["a","b"]`), &l); err != nil {
+		t.Fatalf("json list: %v", err)
+	}
+	if len(l) != 2 || l[0] != "a" || l[1] != "b" {
+		t.Fatalf("got %v", l)
+	}
+	if err := json.Unmarshal([]byte(`"[\"x\",\"y\"]"`), &l); err != nil {
+		t.Fatalf("string list: %v", err)
+	}
+	if len(l) != 2 || l[0] != "x" || l[1] != "y" {
+		t.Fatalf("got %v", l)
+	}
+	var empty flexList
+	if err := json.Unmarshal([]byte(`""`), &empty); err != nil {
+		t.Fatalf("empty: %v", err)
+	}
+	if empty != nil {
+		t.Fatalf("empty string gave %v, want nil", empty)
+	}
+}
+
+func TestFlexBoolAcceptsTaggedValue(t *testing.T) {
+	var b flexBool
+	if err := json.Unmarshal([]byte(`true`), &b); err != nil || !bool(b) {
+		t.Fatalf("bool: %v", b)
+	}
+	if err := json.Unmarshal([]byte(`"false"`), &b); err != nil || bool(b) {
+		t.Fatalf("string: %v", b)
+	}
+}
+
+func TestBuildIssuesDeduplicatesBySignature(t *testing.T) {
+	ap := &app{issueSig: map[string]string{}}
+	payload := json.RawMessage(`{"issues":[{"reason":"awaiting_operator","severity":"error","detail":"Filament runout"}]}`)
+	n1, ok1 := buildIssues(payload, "Printer", &settings{}, ap)
+	if !ok1 {
+		t.Fatal("first issues frame produced no message")
+	}
+	n2, ok2 := buildIssues(payload, "Printer", &settings{}, ap)
+	if ok2 {
+		t.Fatalf("identical issues frame re-reported: %+v", n2)
+	}
+	// Changed detail is new information even with the same reason.
+	payload2 := json.RawMessage(`{"issues":[{"reason":"awaiting_operator","severity":"error","detail":"Filament low"}]}`)
+	_, ok2 = buildIssues(payload2, "Printer", &settings{}, ap)
+	if !ok2 {
+		t.Fatal("changed issue detail did not raise a message")
+	}
+	if n1.kind != "failure" {
+		t.Fatalf("error severity gave kind %q, want failure", n1.kind)
+	}
+}
+
+func TestBuildIssuesDialogTextChangesSignature(t *testing.T) {
+	ap := &app{issueSig: map[string]string{}}
+	payload := json.RawMessage(`{"issues":[],"dialog":{"title":"Filament runout","text":"Check the filament"}}`)
+	n1, ok1 := buildIssues(payload, "Printer", &settings{}, ap)
+	if !ok1 {
+		t.Fatal("first dialog frame produced no message")
+	}
+	payload2 := json.RawMessage(`{"issues":[],"dialog":{"title":"Filament runout","text":"Check the extruder"}}`)
+	_, ok2 := buildIssues(payload2, "Printer", &settings{}, ap)
+	if !ok2 {
+		t.Fatal("changed dialog text did not raise a message")
+	}
+	_ = n1
+}

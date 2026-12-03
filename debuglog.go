@@ -28,6 +28,13 @@ func (d *debugLog) set(dir string, on bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if dir == "" {
+		// No directory granted: nothing to write, and any file this
+		// session left behind from a previous configure is removed.
+		if d.path != "" {
+			_ = os.Remove(d.path)
+			_ = os.Remove(d.path + ".1")
+			d.path = ""
+		}
 		d.on = false
 		return
 	}
@@ -58,10 +65,3 @@ func (d *debugLog) write(line string) {
 
 // dlog writes only to the debug file, not to the host log.
 func dlog(format string, a ...any) { dbg.write(fmt.Sprintf(format, a...)) }
-
-func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
-	}
-	return s
-}

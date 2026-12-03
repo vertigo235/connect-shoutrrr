@@ -29,6 +29,18 @@ const (
 	cursorFile = "cursor"
 )
 
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func logf(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	fmt.Fprintf(os.Stderr, "%s: %s\n", name, msg)
@@ -124,17 +136,17 @@ type app struct {
 	ch       *channel
 	nextSID  atomic.Uint32
 	subs     sync.Map // sid -> *subStream
-	dataDir  string
 	lines    chan []byte
-	types    []string
 	issueSig map[string]string
 	calls    sync.Map // sid -> chan frame
 	resub    chan struct{}
 	started  atomic.Bool
 	cfg      atomic.Pointer[settings]
+	dataDir  atomic.Pointer[string]
+	types    atomic.Pointer[[]string]
+	sender   atomic.Pointer[shoutrrrSender]
 	out      chan note
 	seen     []string
-	sender   *shoutrrrSender
 }
 
 func (a *app) answer(sid uint32, id json.RawMessage, result any, e *rpcErr) {
@@ -228,10 +240,11 @@ func deviceName(names map[string]string, id, lang string) string {
 
 // The cursor lives in the data directory the host grants the module (needs: data).
 func (a *app) cursorFile() string {
-	if a.dataDir == "" {
+	dir := a.dataDir.Load()
+	if dir == nil || *dir == "" {
 		return ""
 	}
-	return filepath.Join(a.dataDir, cursorFile)
+	return filepath.Join(*dir, cursorFile)
 }
 
 func (a *app) loadCursor() string {
@@ -308,28 +321,41 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 				return
 			}
 		}
-		a.types = types
-		a.cfg.Store(&s)
-		if p.Grants != nil {
-			a.dataDir = p.Grants.Data
+		old := a.types.Load()
+		var oldTypes []string
+		if old != nil {
+			oldTypes = *old
 		}
-		if a.dataDir == "" {
+		a.types.Store(&types)
+		a.cfg.Store(&s)
+		dir := ""
+		if p.Grants != nil {
+			dir = p.Grants.Data
+		}
+		a.dataDir.Store(&dir)
+		if dir == "" {
 			logf("no data directory: the cursor is not kept, events in the gap are lost across a restart")
 		}
-		dbg.set(a.dataDir, bool(s.Debug))
+		dbg.set(dir, bool(s.Debug))
 		dlog("debug log on, version %s, file %s (credentials are never written)", release, dbg.path)
+
+		oldSender := a.sender.Swap(nil)
 		if !bool(s.DryRun) {
-			if a.sender != nil {
-				a.sender.close()
-				a.sender = nil
-			}
 			sender, err := newShoutrrrSender(urls)
 			if err != nil {
 				logf("sender rejected the urls: %v", err)
+				// The configure failed, keep what the module had before
+				// the attempt so a restart of the events channels is possible.
+				if oldSender != nil {
+					a.sender.Store(oldSender)
+				}
 				a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "urls not readable"})
 				return
 			}
-			a.sender = sender
+			a.sender.Store(sender)
+		}
+		if oldSender != nil {
+			oldSender.close()
 		}
 		var names []string
 		for k := range s.DeviceNames {
@@ -338,20 +364,23 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 		sort.Strings(names)
 		logf("configure: dry_run=%v, urls=%d, devices=%d, events=%v, outcomes=%v, debug=%v", bool(s.DryRun), len(urls), len(names), []string(s.Events), []string(s.Outcomes), bool(s.Debug))
 		a.answer(f.sid, m.ID, nil, nil)
-		if len(a.types) == 0 {
+		if len(types) == 0 {
 			logf("no events enabled, nothing is subscribed")
 		}
-		if a.started.CompareAndSwap(false, true) && len(a.types) > 0 {
+		if len(types) > 0 && a.started.CompareAndSwap(false, true) {
 			go a.senderLoop(ctx)
 			go a.worker(ctx)
 			go a.subscribeLoop(ctx)
 		}
+		// A type change reaches the subscription without waiting for it to end.
+		if !sameStrings(oldTypes, types) {
+			a.signalResub()
+		}
 	case "plugin.shutdown":
 		logf("shutdown")
 		a.answer(f.sid, m.ID, nil, nil)
-		if a.sender != nil {
-			a.sender.close()
-			a.sender = nil
+		if sender := a.sender.Swap(nil); sender != nil {
+			sender.close()
 		}
 		go func() { time.Sleep(200 * time.Millisecond); stop() }()
 	default:
@@ -364,10 +393,12 @@ func (a *app) subscribeLoop(ctx context.Context) {
 		cursor := a.loadCursor()
 		sid := a.nextSID.Add(2)
 		a.subs.Store(sid, &subStream{})
-		params := map[string]any{"types": a.types, "interval_ms": 1000}
+		params := map[string]any{"interval_ms": 1000}
 		if cursor != "" {
 			params["resume"] = cursor
 		}
+		loadedTypes := a.types.Load()
+		params["types"] = loadedTypes
 		p, _ := json.Marshal(params)
 		req, _ := json.Marshal(rpcMsg{JSONRPC: "2.0", Method: "bus.subscribe", Params: p, ID: json.RawMessage(`1`)})
 		if err := a.ch.credit(sid, subWindow); err != nil {
@@ -407,6 +438,7 @@ func (a *app) onSub(ctx context.Context, sid uint32, st *subStream, f frame) {
 		var m rpcMsg
 		if json.Unmarshal(f.payload, &m) == nil && m.Error != nil {
 			logf("subscribe refused: %v", m.Error)
+			a.signalResub()
 		}
 	case kindData:
 		if len(f.payload) > 0 {
@@ -455,6 +487,7 @@ func (a *app) window(ctx context.Context, line []byte) {
 		logf("resync: continuity lost, events may be missing")
 	}
 	cfg := a.cfg.Load()
+	dropped := false
 	for _, raw := range w.Events {
 		var env struct {
 			ID      string          `json:"id"`
@@ -468,8 +501,9 @@ func (a *app) window(ctx context.Context, line []byte) {
 		if a.duplicate(env.ID) {
 			continue
 		}
+		loadedTypes := a.types.Load()
 		sp := specByType(env.Type)
-		if sp == nil || !contains(a.types, env.Type) {
+		if sp == nil || loadedTypes == nil || !contains(*loadedTypes, env.Type) {
 			continue
 		}
 		if sp.raw || sp.job {
@@ -496,10 +530,16 @@ func (a *app) window(ctx context.Context, line []byte) {
 		select {
 		case a.out <- n:
 		default:
+			dropped = true
 			logf("queue full, message dropped: %s", n.title)
 		}
 	}
-	a.saveCursor(w.Cursor)
+	// The cursor is the only thing that keeps a window from being repeated
+	// after a restart, so it moves only when nothing was lost: a dropped
+	// message is then rebuilt from this window on the next start.
+	if !dropped {
+		a.saveCursor(w.Cursor)
+	}
 }
 
 func (a *app) duplicate(id string) bool {
@@ -539,7 +579,7 @@ func (a *app) senderLoop(ctx context.Context) {
 				logf("dry_run, would send: %q | %q", n.title, n.body)
 				continue
 			}
-			sender := a.sender
+			sender := a.sender.Load()
 			if sender == nil {
 				logf("no sender configured, message dropped: %q", n.title)
 				continue
@@ -547,7 +587,13 @@ func (a *app) senderLoop(ctx context.Context) {
 			var err error
 			for i, wait := range []time.Duration{0, 2 * time.Second, 5 * time.Second} {
 				if wait > 0 {
-					time.Sleep(wait)
+					timer := time.NewTimer(wait)
+					select {
+					case <-ctx.Done():
+						return
+					case <-timer.C:
+					}
+					timer.Stop()
 				}
 				t0 := time.Now()
 				sendCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -606,8 +652,11 @@ func run() error {
 			}
 			continue
 		}
-		if f.kind == kindControl {
+		switch f.kind {
+		case kindControl:
 			go a.handle(ctx, f, stop)
+		default:
+			logf("frame kind %d for sid %d: ignored", f.kind, f.sid)
 		}
 		if ctx.Err() != nil {
 			return nil

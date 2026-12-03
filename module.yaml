@@ -24,6 +24,11 @@ needs:
 
 # The module sends only to the endpoints the operator names in `urls`. Each URL
 # is a shoutrrr service URL that carries its own credentials.
+#
+# The core only allows an egress option to be string or url, so this option
+# is not a secret and its value is visible in the module's settings page. It
+# is deliberately not masquerading as a host: the operator names the
+# endpoints, nothing else.
 egress:
   - option: urls
     why: Sends print notifications to the endpoints named in the URLs the operator writes.
@@ -31,9 +36,9 @@ egress:
 
 options:
   - key: urls
-    type: secret
+    type: string
     default: ""
-    summary: One shoutrrr URL per line, e.g. telegram://bot_token@chat_id or gotify://app_token@host. Required unless dry_run is on.
+    summary: One shoutrrr URL per line, e.g. telegram://bot_token@chat_id or gotify://app_token@host. Required unless dry_run is on. Not a secret: the URLs are visible on this module's settings page, so treat the setting as credential-bearing.
   - key: events
     type: list
     default: '["job_started","job_settled"]'
