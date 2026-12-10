@@ -1,4 +1,4 @@
-module prusa-connect-shoutrrr
+module github.com/vertigo235/connect-shoutrrr
 
 go 1.27
 
