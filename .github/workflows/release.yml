@@ -1,0 +1,24 @@
+name: Publish to Plugin Marketplace
+# Publishing a GitHub release tagged v<version> (the version in module.yaml)
+# hands the commit to the marketplace's builder. It builds the platform the
+# manifest declares, signs the release and uploads it together with the
+# commit's source, so the marketplace knows what the release was built from.
+# A person at Prusa reviews it before operators can install it.
+on:
+  release:
+    types: [published]
+jobs:
+  publish:
+    uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
+    with:
+      path: .                       # the extension's folder: module.yaml, go.mod
+      core-ref: main                # Prusa Connect into .core/, until the SDK is published
+    # The environment `release` holds PRUSA_CONNECT_EXTENSION_SIGNING_KEY.
+    # Pass it by name: `secrets: inherit` does not reach the builder, which
+    # lives in another organisation (prusa3d).
+    secrets:
+      PRUSA_CONNECT_EXTENSION_SIGNING_KEY: ${{ secrets.PRUSA_CONNECT_EXTENSION_SIGNING_KEY }}
+    permissions:
+      contents: read
+      id-token: write     # lets the run prove which repository, workflow and builder it is
+      attestations: write # the build provenance of the archive and every binary
