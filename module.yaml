@@ -6,7 +6,7 @@ name: prusa-connect-shoutrrr
 title: Shoutrrr notifications
 summary: "Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...)."
 kind: sink
-version: 0.1.6
+version: 0.2.0
 license: MIT
 contract_major: 1
 
