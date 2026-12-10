@@ -1,0 +1,36 @@
+name: CI
+# Every push and pull request runs the module's own checks, builds the release
+# the way build.sh does, and runs the marketplace's own checks on it with a
+# throwaway signing key, so a release the marketplace would refuse fails here
+# and not at publishing. Nothing is uploaded.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check
+        run: go vet ./... && go test ./...
+      - name: Build the release
+        run: ./build.sh
+      - name: Throwaway signing key
+        run: |
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/throwaway.pem" 2>/dev/null
+          { echo 'THROWAWAY_KEY<<EOF'; cat "$RUNNER_TEMP/throwaway.pem"; echo 'EOF'; } >> "$GITHUB_ENV"
+      - name: Check the release (dry run)
+        uses: prusa3d/prusa-connect-marketplace-publish@v1
+        with:
+          path: release
+          private-key: ${{ env.THROWAWAY_KEY }}
+          check-version: 'false'
+          dry-run: 'true'
