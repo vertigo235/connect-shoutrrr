@@ -23,7 +23,7 @@ import (
 
 const (
 	name    = "prusa-connect-shoutrrr"
-	release = "0.1.4"
+	release = "0.1.5"
 
 	subWindow  = 1 << 16
 	cursorFile = "cursor"
