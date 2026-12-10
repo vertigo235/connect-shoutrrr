@@ -10,6 +10,10 @@ on:
 jobs:
   publish:
     uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
+    # The environment `release` holds PRUSA_CONNECT_EXTENSION_SIGNING_KEY, and
+    # its branch policy limits deploys to v* tags. A reusable workflow runs in
+    # the caller's repository, so the caller has to name the environment.
+    environment: release
     with:
       path: .                       # the extension's folder: module.yaml, go.mod
       core-ref: main                # Prusa Connect into .core/, until the SDK is published
