@@ -10,16 +10,15 @@ on:
 jobs:
   publish:
     uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
-    # The environment `release` holds PRUSA_CONNECT_EXTENSION_SIGNING_KEY, and
-    # its branch policy limits deploys to v* tags. A reusable workflow runs in
-    # the caller's repository, so the caller has to name the environment.
-    environment: release
     with:
       path: .                       # the extension's folder: module.yaml, go.mod
       core-ref: main                # Prusa Connect into .core/, until the SDK is published
-    # The environment `release` holds PRUSA_CONNECT_EXTENSION_SIGNING_KEY.
-    # Pass it by name: `secrets: inherit` does not reach the builder, which
-    # lives in another organisation (prusa3d).
+      # The builder's sign job runs in the `release` environment (its default),
+      # whose branch policy limits deploys to v* tags. The caller job of a
+      # reusable workflow cannot name an environment, and environment secrets
+      # are not visible to the caller, so the signing key is stored at the
+      # repository level and passed by name: `secrets: inherit` does not reach
+      # a workflow in another organisation (prusa3d).
     secrets:
       PRUSA_CONNECT_EXTENSION_SIGNING_KEY: ${{ secrets.PRUSA_CONNECT_EXTENSION_SIGNING_KEY }}
     permissions:
