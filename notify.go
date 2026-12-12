@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr"
@@ -87,14 +88,20 @@ type shoutrrrSender struct {
 }
 
 // newShoutrrrSender builds a sender for the given shoutrrr URLs. A bad URL is
-// a hard failure at start-up, not a failure inside a send loop.
-func newShoutrrrSender(urls []string) (*shoutrrrSender, error) {
+// a hard failure at configure time, not a failure inside a send loop.
+func newShoutrrrSender(urls []string, cfg *settings) (*shoutrrrSender, error) {
 	if len(urls) == 0 {
 		return nil, fmt.Errorf("no URLs configured")
 	}
-	sender, err := shoutrrr.CreateSenderWithOptions(types.SenderOptions{}, urls...)
+	if err := validateTargets(cfg, urls); err != nil {
+		return nil, err
+	}
+	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return fmt.Errorf("redirects are not allowed")
+	}}
+	sender, err := shoutrrr.CreateSenderWithOptions(types.SenderOptions{HTTPClient: client}, urls...)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read URLs: %w", err)
+		return nil, fmt.Errorf("cannot read configured URLs: %w", err)
 	}
 	return &shoutrrrSender{sender: sender}, nil
 }
@@ -125,4 +132,3 @@ func (s *shoutrrrSender) close() {
 	}
 	_ = s.sender.Close()
 }
-

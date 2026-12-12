@@ -30,7 +30,6 @@ var msgs = map[string]string{
 	"issues":          "notice",
 	"on_device":       "On the device: ",
 	"new_printer":     "New printer waiting for approval",
-	"code":            "Code",
 	"model":           "Model",
 	"serial":          "Serial number",
 	"firmware":        "Firmware",

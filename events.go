@@ -53,16 +53,15 @@ var specs = []spec{
 	{key: "new_printer", typ: "com.prusa.connect.device.registration.announced",
 		build: func(d json.RawMessage, _ string, _ *settings, _ *app) (note, bool) {
 			var r struct {
-				Code, Model, Serial, Firmware string
+				Model    string `json:"model"`
+				Serial   string `json:"serial"`
+				Firmware string `json:"firmware"`
 			}
-			var m map[string]any
-			if json.Unmarshal(d, &m) != nil {
+			if json.Unmarshal(d, &r) != nil {
 				return note{}, false
 			}
-			str := func(k string) string { s, _ := m[k].(string); return s }
-			r.Code, r.Model, r.Serial, r.Firmware = str("code"), str("model"), str("serial"), str("firmware")
 			var lines []string
-			for _, p := range [][2]string{{tr(langEN, "code"), r.Code}, {tr(langEN, "model"), r.Model}, {tr(langEN, "serial"), r.Serial}, {tr(langEN, "firmware"), r.Firmware}} {
+			for _, p := range [][2]string{{tr(langEN, "model"), r.Model}, {tr(langEN, "serial"), r.Serial}, {tr(langEN, "firmware"), r.Firmware}} {
 				if p[1] != "" {
 					lines = append(lines, p[0]+" "+p[1])
 				}

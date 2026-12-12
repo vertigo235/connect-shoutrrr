@@ -9,13 +9,13 @@ import (
 
 func jobPayload(outcome string) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{
-		"job_id":           "j1",
-		"display_name":     "benchy.gcode",
-		"outcome":          outcome,
-		"progress":         100.0,
-		"time_printing_s":  5400,
+		"job_id":              "j1",
+		"display_name":        "benchy.gcode",
+		"outcome":             outcome,
+		"progress":            100.0,
+		"time_printing_s":     5400,
 		"time_printing_known": true,
-		"filament_used_mm": 38000,
+		"filament_used_mm":    38000,
 		"filament_used_known": true,
 	})
 	return b
@@ -32,6 +32,21 @@ func TestFinishedJobMessage(t *testing.T) {
 	for _, want := range []string{"Bedroom", "print finished", "benchy.gcode", "Duration", "Filament"} {
 		if !strings.Contains(n.title+n.body, want) {
 			t.Fatalf("message missing %q:\ntitle=%s\nbody=%s", want, n.title, n.body)
+		}
+	}
+}
+
+func TestNewPrinterMessageOmitsRegistrationCode(t *testing.T) {
+	n, ok := specByKey("new_printer").build(json.RawMessage(`{"code":"secret-code","model":"MK4","serial":"SN1","firmware":"5.0"}`), "", &settings{}, &app{})
+	if !ok {
+		t.Fatal("new printer payload produced no message")
+	}
+	if strings.Contains(n.title+n.body, "secret-code") || strings.Contains(n.title+n.body, "Code") {
+		t.Fatalf("registration code disclosed: %+v", n)
+	}
+	for _, want := range []string{"MK4", "SN1", "5.0"} {
+		if !strings.Contains(n.body, want) {
+			t.Fatalf("new printer message missing %q: %q", want, n.body)
 		}
 	}
 }

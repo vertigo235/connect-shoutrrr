@@ -6,8 +6,8 @@ Mattermost, Ntfy, PagerDuty, Pushbullet, Pushover, Signal and more.
 
 Self-contained: no Apprise server, no external daemon, no account. Each
 notification URL the operator writes carries its own credentials; the module
-sends in-process and keeps a small cursor file so no event is reported twice
-across restarts.
+sends in-process, validates its egress, and keeps a small cursor file so no
+event is reported twice across restarts.
 
 ## Install
 
@@ -24,7 +24,7 @@ root, `README.md`, one binary named `prusa-connect-shoutrrr_linux_amd64`, and a
 Install it through the server:
 
 ```sh
-prusa-connect module add github.com/vertigo235/connect-shoutrrr@0.2.0 -from ./release -approve
+prusa-connect module add github.com/vertigo235/connect-shoutrrr@0.3.0 -from ./release -approve
 ```
 
 (Use `-from` with the release directory; without `-approve` the module is
@@ -34,7 +34,8 @@ installed switched off.)
 
 | Setting | Meaning |
 |---|---|
-| `urls` | One shoutrrr service URL per line, e.g. `telegram://bot_token@chat_id`, `gotify://app_token@host`, `discord://token@webhook_id`. Credentials live in the URLs and are never sent anywhere but the endpoints they name. Required unless `dry_run` is on. **Not a secret option**: shoutrrr URLs embed credentials and the core only allows egress options of `string`/`url` type, so this value is visible in the module's settings page — treat the setting as credential-bearing. |
+| `urls` | One Shoutrrr service URL per line, including credentials. This is a secret setting. Required unless `dry_run` is on. |
+| `*_host` | Visible hostname or IP declarations for self-hosted/custom services. The value must match the host in the corresponding URL; ports stay in the URL and are limited to the ports shown in the install egress review. |
 | `events` | Which events to report. Choose from `job_started`, `job_settled`, `printer_online`, `printer_offline`, `printer_issues`, `new_printer` and `upload_failed`. Default: `job_started`, `job_settled`. |
 | `job_outcomes` | Which print results to report for `job_settled`: `finished`, `failed`, `cancelled`, `unknown`. Default: all four. |
 | `device_names` | Fallback names from device id to name, used only when the server cannot tell a name. Default `{}`. |
@@ -57,7 +58,7 @@ installed switched off.)
 | `job_settled` | printer, file, result, duration, filament used and end time |
 | `printer_online`, `printer_offline` | optional, off by default |
 | `printer_issues` | printer, the reason list (worst severity wins), off by default |
-| `new_printer` | code, model, serial and firmware of a printer waiting for approval |
+| `new_printer` | model, serial and firmware of a printer waiting for approval |
 | `upload_failed` | printer, transfer state, reason, and how much was sent |
 
 Level mapping: finished/started → info, failed → error, cancelled/interrupted
@@ -67,11 +68,12 @@ warning → warning, info → info.
 ## Security
 
 The module reads the events as itself (`observe` permission). It sends only to
-the endpoints named in `urls`; the manifest declares that under `egress` so the
-install dialog shows it. The URLs embed credentials; the core only allows
-egress options of `string`/`url` type, so no secret egress exists and this
-value is visible on the module's settings page. Message contents: printer name, file name, result,
-duration, filament used and end time.
+fixed service hosts or visible host options declared under `egress`; configure-time
+validation rejects unknown schemes, host mismatches, undeclared endpoint overrides
+and unsupported ports. Credentials stay in the secret `urls` setting, and redirects
+are disabled. Message contents include printer name, file name, result, progress,
+duration, filament used, timestamps, offline reasons, issue/dialog text, upload
+state/reason/byte counts, new-printer model/serial/firmware, and the test text.
 
 ## Build
 

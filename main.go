@@ -23,7 +23,7 @@ import (
 
 const (
 	name    = "prusa-connect-shoutrrr"
-	release = "0.2.0"
+	release = "0.3.0"
 
 	subWindow  = 1 << 16
 	cursorFile = "cursor"
@@ -115,12 +115,35 @@ func (l *flexList) UnmarshalJSON(p []byte) error {
 }
 
 type settings struct {
-	URLs       string   `json:"urls"` // one shoutrrr URL per line
-	DeviceNames flexMap `json:"device_names"`
-	DryRun     flexBool `json:"dry_run"`
-	Debug      flexBool `json:"debug"`
-	Events     flexList `json:"events"`
-	Outcomes   flexList `json:"job_outcomes"`
+	URLs        string   `json:"urls"` // one shoutrrr URL per line
+	DeviceNames flexMap  `json:"device_names"`
+	DryRun      flexBool `json:"dry_run"`
+	Debug       flexBool `json:"debug"`
+	Events      flexList `json:"events"`
+	Outcomes    flexList `json:"job_outcomes"`
+
+	// Visible host declarations keep self-hosted URLs inside the manifest's
+	// egress boundary. The corresponding hosts remain in the secret URLs.
+	BarkHost          string `json:"bark_host"`
+	GotifyHost        string `json:"gotify_host"`
+	GenericHost       string `json:"generic_host"`
+	GoogleChatHost    string `json:"googlechat_host"`
+	HomeAssistantHost string `json:"homeassistant_host"`
+	LarkHost          string `json:"lark_host"`
+	MatrixHost        string `json:"matrix_host"`
+	MattermostHost    string `json:"mattermost_host"`
+	MQTTHost          string `json:"mqtt_host"`
+	NtfyHost          string `json:"ntfy_host"`
+	OpsgenieHost      string `json:"opsgenie_host"`
+	PagerDutyHost     string `json:"pagerduty_host"`
+	RocketChatHost    string `json:"rocketchat_host"`
+	SignalHost        string `json:"signal_host"`
+	SMTPHost          string `json:"smtp_host"`
+	SMTPTokenHost     string `json:"smtp_token_host"`
+	TeamsHost         string `json:"teams_host"`
+	TelegramAPIHost   string `json:"telegram_api_host"`
+	XMPPHost          string `json:"xmpp_host"`
+	ZulipHost         string `json:"zulip_host"`
 	// TestMessage, when not empty, makes the module send one test message on
 	// the configure that sets it. Clear the field to stop future test sends.
 	TestMessage string `json:"test_message"`
@@ -333,6 +356,18 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 				return
 			}
 		}
+		var configuredSender *shoutrrrSender
+		if len(urls) > 0 {
+			var err error
+			configuredSender, err = newShoutrrrSender(urls, &s)
+			if err != nil {
+				// Do not log the error: a Shoutrrr parser may echo a secret URL.
+				logf("sender rejected configured URLs")
+				a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "urls not readable"})
+				return
+			}
+		}
+
 		old := a.types.Load()
 		alreadyRunning := a.started.Load()
 		var oldTypes []string
@@ -354,18 +389,9 @@ func (a *app) handle(ctx context.Context, f frame, stop func()) {
 
 		oldSender := a.sender.Swap(nil)
 		if !bool(s.DryRun) {
-			sender, err := newShoutrrrSender(urls)
-			if err != nil {
-				logf("sender rejected the urls: %v", err)
-				// The configure failed, keep what the module had before
-				// the attempt so a restart of the events channels is possible.
-				if oldSender != nil {
-					a.sender.Store(oldSender)
-				}
-				a.answer(f.sid, m.ID, nil, &rpcErr{Code: -32602, Message: "urls not readable"})
-				return
-			}
-			a.sender.Store(sender)
+			a.sender.Store(configuredSender)
+		} else {
+			configuredSender.close()
 		}
 		if oldSender != nil {
 			oldSender.close()
@@ -475,7 +501,7 @@ func (a *app) onSub(ctx context.Context, sid uint32, st *subStream, f frame) {
 			if i < 0 {
 				break
 			}
-			line := append([]byte(nil), st.buf.Next(i+1)[:i]...)
+			line := append([]byte(nil), st.buf.Next(i + 1)[:i]...)
 			lines = append(lines, line)
 		}
 		st.mu.Unlock()
@@ -727,4 +753,3 @@ func main() {
 		os.Exit(1)
 	}
 }
-

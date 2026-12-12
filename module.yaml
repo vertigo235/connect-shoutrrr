@@ -4,49 +4,266 @@
 
 name: prusa-connect-shoutrrr
 title: Shoutrrr notifications
-summary: "Sends printer events from Connect Local to any shoutrrr target (Telegram, Gotify, Discord, Slack, SMTP, MQTT, ...)."
+summary: "Sends printer events from Connect Local to Shoutrrr targets (Telegram, Gotify, Discord, Slack, SMTP, MQTT, and more)."
 kind: sink
-version: 0.2.0
+version: 0.3.0
 license: MIT
 contract_major: 1
 
-# The events are read as the module's own principal, so it takes observe.
 permissions:
   - observe
 
-# The printer's name comes from the server (device.get), no token needed.
 require:
   core-device.get: "*"
 
-# The cursor (the position in the event stream) lives in the module's own data.
 needs:
   data: true
 
-# The module sends only to the endpoints the operator names in `urls`. Each URL
-# is a shoutrrr service URL that carries its own credentials.
-#
-# The core only allows an egress option to be string or url, so this option
-# is not a secret and its value is visible in the module's settings page. It
-# is deliberately not masquerading as a host: the operator names the
-# endpoints, nothing else.
+# The URLs are credentials, so they are a secret option. Every network
+# destination is declared below either as a fixed host or as a visible host
+# option. Host options must match the host in the corresponding secret URL.
 egress:
-  - option: urls
-    why: Sends print notifications to the endpoints named in the URLs the operator writes.
-    sends: Printer name, file name, result, duration, filament used and end time of a print.
+  - host: discord.com
+    why: Sends notifications through Discord webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: chat.googleapis.com
+    why: Sends notifications through Google Chat webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: maker.ifttt.com
+    why: Sends notifications through IFTTT webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: joinjoaomgcd.appspot.com
+    why: Sends notifications through Join.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: open.larksuite.com
+    why: Sends notifications through Lark webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: open.feishu.cn
+    why: Sends notifications through Feishu webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: notifiarr.com
+    why: Sends notifications through Notifiarr.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.atlassian.com
+    why: Sends incidents through Opsgenie or Jira Service Management.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.eu.opsgenie.com
+    why: Sends incidents through the Opsgenie EU API.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.opsgenie.com
+    why: Sends incidents through the Opsgenie API.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: events.eu.pagerduty.com
+    why: Sends incidents through PagerDuty's EU Events API.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: events.pagerduty.com
+    why: Sends incidents through PagerDuty's Events API.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.pushbullet.com
+    why: Sends push notifications through Pushbullet.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.pushover.net
+    why: Sends push notifications through Pushover.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.signalgrid.co
+    why: Sends push notifications through SignalGrid.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: hooks.slack.com
+    why: Sends notifications through Slack webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: slack.com
+    why: Sends notifications through Slack's API.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.telegram.org
+    why: Sends notifications through the Telegram Bot API.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: api.twilio.com
+    why: Sends SMS notifications through Twilio.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: qyapi.weixin.qq.com
+    why: Sends notifications through WeCom webhooks.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: ntfy.sh
+    why: Sends notifications through the public ntfy service.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - host: oauth2.googleapis.com
+    why: Obtains OAuth tokens when an SMTP target uses OAuth authentication.
+    sends: SMTP OAuth client credentials and token requests.
+
+  - option: bark_host
+    ports: [80, 443, 8080, 8443]
+    why: Sends notifications to the Bark host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: generic_host
+    ports: [80, 443, 8080, 8443]
+    why: Sends notifications to the generic webhook host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: gotify_host
+    ports: [80, 443, 8080, 8443]
+    why: Sends notifications to the Gotify host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: googlechat_host
+    ports: [443]
+    why: Sends notifications to a custom Google Chat-compatible host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: homeassistant_host
+    ports: [80, 443, 8123, 8443]
+    why: Sends notifications to the Home Assistant host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: lark_host
+    ports: [443]
+    why: Sends notifications to a custom Lark-compatible host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: matrix_host
+    ports: [80, 443, 8448]
+    why: Sends notifications to the Matrix homeserver named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: mattermost_host
+    ports: [80, 443, 8065, 8080]
+    why: Sends notifications to the Mattermost host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: mqtt_host
+    ports: [1883, 8883]
+    why: Publishes notifications to the MQTT broker named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: ntfy_host
+    ports: [80, 443, 8080, 8443]
+    why: Sends notifications to the custom ntfy host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: opsgenie_host
+    ports: [443, 8443]
+    why: Sends incidents to the custom Opsgenie-compatible host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: pagerduty_host
+    ports: [443, 8443]
+    why: Sends incidents to the custom PagerDuty-compatible host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: rocketchat_host
+    ports: [80, 443, 3000, 3001, 5000, 5055, 8443]
+    why: Sends notifications to the Rocket.Chat host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: signal_host
+    ports: [80, 443, 8080, 8443, 9922]
+    why: Sends notifications to the Signal REST host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: smtp_host
+    ports: [25, 465, 587, 2525]
+    why: Sends notification email through the SMTP host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: smtp_token_host
+    ports: [80, 443, 8080, 8443]
+    why: Obtains SMTP OAuth tokens from the token host named by the operator.
+    sends: SMTP OAuth client credentials, refresh tokens and token requests.
+  - option: teams_host
+    ports: [443]
+    why: Sends notifications to the Teams webhook host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: telegram_api_host
+    ports: [80, 443, 8080, 8081, 8443]
+    why: Sends notifications to the custom Telegram API host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: xmpp_host
+    ports: [443, 5222, 5223, 5269]
+    why: Sends notifications to the XMPP host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
+  - option: zulip_host
+    ports: [80, 443]
+    why: Sends notifications to the Zulip host named by the operator.
+    sends: Printer name, job file and outcome, progress, duration, filament used and timestamps; offline reason; issue and dialog text; upload state, reason and byte counts; new-printer model, serial and firmware; service credentials and operator-supplied test text.
 
 options:
   - key: urls
+    type: secret
+    default: ""
+    summary: "One Shoutrrr URL per line, including its credentials. URLs are validated against the visible host settings before delivery."
+  - key: bark_host
     type: string
     default: ""
-    summary: "One shoutrrr URL per line, e.g. telegram://bot_token@chat_id or gotify://app_token@host. Required unless dry_run is on. Not a secret: the URLs are visible on this module's settings page, so treat the setting as credential-bearing."
+    summary: "Hostname or IP used by bark:// URLs when the target is not a fixed public endpoint."
+  - key: generic_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by generic:// URLs."
+  - key: gotify_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by gotify:// URLs."
+  - key: googlechat_host
+    type: string
+    default: ""
+    summary: "Optional custom hostname or IP used by googlechat:// URLs."
+  - key: homeassistant_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by homeassistant:// URLs."
+  - key: lark_host
+    type: string
+    default: ""
+    summary: "Optional custom hostname or IP used by lark:// URLs."
+  - key: matrix_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by matrix:// URLs."
+  - key: mattermost_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by mattermost:// URLs."
+  - key: mqtt_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by mqtt:// and mqtts:// URLs."
+  - key: ntfy_host
+    type: string
+    default: ""
+    summary: "Optional custom hostname or IP used by ntfy:// URLs; blank allows ntfy.sh."
+  - key: opsgenie_host
+    type: string
+    default: ""
+    summary: "Optional custom hostname or IP used by opsgenie:// URLs."
+  - key: pagerduty_host
+    type: string
+    default: ""
+    summary: "Optional custom hostname or IP used by pagerduty:// URLs."
+  - key: rocketchat_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by rocketchat:// URLs."
+  - key: signal_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by signal:// URLs."
+  - key: smtp_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by smtp:// URLs."
+  - key: smtp_token_host
+    type: string
+    default: ""
+    summary: "Optional hostname or IP used by a custom SMTP OAuth tokenurl."
+  - key: teams_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by teams:// URLs."
+  - key: telegram_api_host
+    type: string
+    default: ""
+    summary: "Optional hostname or IP used by a Telegram apiurl override."
+  - key: xmpp_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by xmpp:// and xmpps:// URLs."
+  - key: zulip_host
+    type: string
+    default: ""
+    summary: "Hostname or IP used by zulip:// URLs."
   - key: events
     type: list
     default: '["job_started","job_settled"]'
-    summary: "Which events to report. Choose from job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer and upload_failed. Blank means all of them."
+    summary: "Which events to report. Choose job_started, job_settled, printer_online, printer_offline, printer_issues, new_printer or upload_failed. Blank means all."
   - key: job_outcomes
     type: list
     default: '["finished","failed","cancelled","unknown"]'
-    summary: "Which print results to report when job_settled is on: finished, failed, cancelled, unknown. Blank means all four."
+    summary: "Which print results to report: finished, failed, cancelled or unknown. Blank means all."
   - key: device_names
     type: object
     default: "{}"
@@ -54,7 +271,7 @@ options:
   - key: debug
     type: bool
     default: "false"
-    summary: "Write a detailed log file to the module's data directory. Turning it off deletes the file. No credentials are written."
+    summary: "Write a detailed log file to the module data directory. Turning it off deletes the file. Credentials are never written."
   - key: dry_run
     type: bool
     default: "true"
@@ -62,7 +279,7 @@ options:
   - key: test_message
     type: string
     default: ""
-    summary: "When set, the module sends a test message with this text as its body, and the operator can clear the field afterwards. The test uses the same send path as real events, so it respects dry_run."
+    summary: "When set, send one test message with this text through the normal delivery path, respecting dry_run."
 
 platforms:
   - linux_amd64
